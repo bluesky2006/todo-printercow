@@ -1,103 +1,231 @@
-import Image from "next/image";
+"use client";
+import { useState } from "react";
 
-export default function Home() {
+export default function TodoPage() {
+  const [tasks, setTasks] = useState<any[]>([]);
+  const [lists, setLists] = useState<any[]>([]);
+  const [showPreview, setShowPreview] = useState(false);
+  const [previewData, setPreviewData] = useState<{ title: string; tasks: any[] } | null>(null);
+  const [selectedList, setSelectedList] = useState<string>("");
+  const [loading, setLoading] = useState(false);
+
+  // Load tasks for a given list
+  async function loadTasks(listId: string) {
+    if (!listId) {
+      setTasks([]);
+      return;
+    }
+    const res = await fetch(`/api/tasks?listId=${listId}`);
+    setTasks(await res.json());
+  }
+
+  // First-time import all Google tasklists
+  async function importAllLists() {
+    try {
+      setLoading(true);
+      const res = await fetch("/api/import-google"); // GET bulk import
+      const data = await res.json();
+
+      if (data.success && Array.isArray(data.lists)) {
+        setLists(data.lists);
+        if (data.lists.length > 0) {
+          setSelectedList(data.lists[0].id);
+          await loadTasks(data.lists[0].id);
+        }
+      } else {
+        alert("❌ Failed to import Google task lists: " + data.error);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function addTask() {
+    if (!selectedList) {
+      alert("Select a list first");
+      return;
+    }
+    const list = lists.find((l) => l.id === selectedList);
+    await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: "New Task",
+        notes: "",
+        listId: selectedList,
+        listName: list?.name || list?.title || "Untitled",
+      }),
+    });
+    loadTasks(selectedList);
+  }
+
+  async function importGoogleList() {
+    if (!selectedList) {
+      alert("Select a Google Tasklist first");
+      return;
+    }
+
+    const res = await fetch("/api/import-google", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tasklistId: selectedList }),
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      alert(`✅ Imported ${data.imported} tasks from ${data.list.name}`);
+      await loadTasks(selectedList);
+    } else {
+      alert("❌ Google import failed: " + data.error);
+    }
+  }
+
+  async function printTasks() {
+    if (!selectedList) {
+      alert("Select a list to print");
+      return;
+    }
+
+    // Fetch tasks for preview
+    const res = await fetch(`/api/tasks?listId=${selectedList}`);
+    const fetchedTasks = await res.json();
+    const list = lists.find((l) => l.id === selectedList);
+
+    if (!fetchedTasks || fetchedTasks.length === 0) {
+      alert("This list has no tasks to print");
+      return;
+    }
+
+    setPreviewData({
+      title: list?.name || list?.title || "My Todo List",
+      tasks: fetchedTasks,
+    });
+    setShowPreview(true);
+  }
+
+  async function confirmPrint() {
+    if (!selectedList) return;
+
+    const res = await fetch("/api/print", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ listId: selectedList }),
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      alert(`✅ Sent ${data.printed} tasks from ${data.list} to PrinterCow`);
+    } else {
+      alert("❌ Print failed: " + data.error);
+    }
+    setShowPreview(false);
+  }
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <div className="max-w-xl mx-auto p-6 space-y-6">
+      <h1 className="text-3xl font-bold">Todo Lists</h1>
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+      {/* If no lists yet, show import button */}
+      {lists.length === 0 ? (
+        <button
+          onClick={importAllLists}
+          disabled={loading}
+          className={`px-6 py-3 rounded text-white ${
+            loading ? "bg-gray-400 cursor-not-allowed" : "bg-green-600 hover:bg-green-700"
+          }`}
+        >
+          {loading ? "Importing Google Task Lists…" : "Import Google Task Lists"}
+        </button>
+      ) : (
+        <>
+          {/* Dropdown to switch lists */}
+          <div className="space-y-2">
+            <label className="block font-medium">Select a List:</label>
+            <select
+              value={selectedList}
+              onChange={(e) => {
+                const id = e.target.value;
+                setSelectedList(id);
+                loadTasks(id);
+              }}
+              className="border rounded px-3 py-2 w-full"
+            >
+              {lists.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name || l.title || "Untitled"}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Actions */}
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={addTask}
+              className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
+            >
+              Add Task
+            </button>
+            <button
+              onClick={importGoogleList}
+              className="px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600"
+            >
+              Re-Import Current List
+            </button>
+            <button
+              onClick={printTasks}
+              className="px-4 py-2 bg-purple-500 text-white rounded hover:bg-purple-600"
+            >
+              Print Tasks
+            </button>
+          </div>
+
+          {/* Tasks */}
+          <ul className="space-y-2">
+            {tasks.map((t) => (
+              <li
+                key={t.id}
+                className="p-3 bg-gray-100 rounded shadow-sm border-l-4 border-blue-400"
+              >
+                <strong>{t.text}</strong>
+                {t.notes && <p className="text-sm text-gray-600 mt-1">{t.notes}</p>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {/* Print Preview Modal */}
+      {showPreview && previewData && (
+        <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50 z-50">
+          <div className="bg-white rounded-lg p-6 w-full max-w-lg shadow-lg">
+            <h2 className="text-2xl font-bold mb-4">Print Preview</h2>
+            <h3 className="text-xl mb-2">{previewData.title}</h3>
+            <ul className="space-y-2 max-h-64 overflow-y-auto border p-3 rounded">
+              {previewData.tasks.map((t) => (
+                <li key={t.id} className="border-b pb-2">
+                  <strong>{t.text}</strong>
+                  {t.notes && <p className="text-sm text-gray-600">{t.notes}</p>}
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-end gap-2 mt-4">
+              <button
+                onClick={() => setShowPreview(false)}
+                className="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmPrint}
+                className="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700"
+              >
+                Confirm & Print
+              </button>
+            </div>
+          </div>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+      )}
     </div>
   );
 }
